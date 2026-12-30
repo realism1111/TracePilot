@@ -1,0 +1,63 @@
+name: tracepilot
+x-sandbox: &sandbox
+  read_only: true
+  init: true
+  tmpfs: ["/tmp:size=256m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 384
+  mem_limit: 1536m
+services:
+  orders:
+    <<: *sandbox
+    build:
+      context: .
+      target: orders
+    environment:
+      MANAGEMENT_OTLP_TRACING_EXPORT_ENABLED: ${ENABLE_OTLP:-false}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8091; printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3; grep -q UP <&3"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+  console:
+    <<: *sandbox
+    build:
+      context: .
+      target: console
+    ports: ["127.0.0.1:${WEB_PORT:-8010}:8010"]
+    volumes: ["history:/data"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      orders:
+        condition: service_healthy
+    environment:
+      LAB_URL: http://orders:8091
+      TOOL_TRANSPORT: ${TOOL_TRANSPORT:-http}
+      API_URL: ${API_URL:-}
+      API_MODEL: ${API_MODEL:-}
+      API_KEY: ${API_KEY:-}
+      LOCAL_URL: ${LOCAL_URL:-}
+      LOCAL_MODEL: ${LOCAL_MODEL:-}
+      LOCAL_KEY: ${LOCAL_KEY:-}
+      TUNED_URL: ${TUNED_URL:-}
+      TUNED_MODEL: ${TUNED_MODEL:-}
+      TUNED_KEY: ${TUNED_KEY:-}
+    healthcheck:
+      test: ["CMD","python","-c","import json,urllib.request as u; h=json.load(u.urlopen('http://127.0.0.1:8010/api/health',timeout=4)); assert h['orders'] and h['runner']"]
+      interval: 5s
+      timeout: 6s
+      retries: 20
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observe]
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: [observe]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["127.0.0.1:16686:16686"]
+volumes:
+  history:
