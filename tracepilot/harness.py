@@ -7,7 +7,7 @@ from typing import TypedDict
 import httpx
 from langgraph.graph import END, START, StateGraph
 
-from . import policy, repair, tools
+from . import agent, policy, repair, tools
 
 
 def planner(s):
@@ -17,7 +17,7 @@ def planner(s):
     if not obs["failed"]:
         raise ValueError("not_reproduced")
     s["trace"] = obs["trace"]
-    return "collect", s["trace"]
+    return ("collect" if s["model"] == "rules" else "agent"), s["trace"]
 
 
 def collect(s):
@@ -40,7 +40,7 @@ def baseline(s):
     s["baseline"] = check
     if check["target"] or not check["regression"]:
         return "blocked", "invalid_baseline"
-    return "code", "reproduced"
+    return ("code" if s["model"] == "rules" else "verify"), "reproduced"
 
 
 def code(s):
@@ -55,21 +55,25 @@ def code(s):
 
 
 def verify(s):
-    result = repair.verify(s["case"], s["tried"][-1])
+    if s["model"] == "rules":
+        result = repair.verify(s["case"], s["tried"][-1])
+    else:
+        result = repair.verify(s["case"], proposal=s["proposals"][-1])
     if result.pop("patch") != s["patch"]:
         return "blocked", "source_changed"
     s["checks"].append(result)
     s["feedback"] = result
-    if result["target"] and result["regression"]:
+    if result["compile"] and result["target"] and result["regression"]:
         return "review", "passed"
     if len(s["tried"]) >= s["attempts"]:
         return "blocked", "attempt_limit"
-    return "code", "retry"
+    return ("code" if s["model"] == "rules" else "agent"), "retry"
 
 
 def review(s):
     if not (
-        s["checks"][-1]["target"]
+        s["checks"][-1]["compile"]
+        and s["checks"][-1]["target"]
         and s["checks"][-1]["regression"]
         and s["baseline"]["regression"]
         and not s["baseline"]["target"]
@@ -80,6 +84,7 @@ def review(s):
 
 
 NODES = {
+    "agent": agent.step,
     "plan": planner,
     "collect": collect,
     "diagnose": diagnose,
@@ -155,4 +160,4 @@ def run(task, save, stopping):
         graph.add_node(key, dispatch)
         graph.add_conditional_edges(key, route)
     graph.add_conditional_edges(START, route)
-    graph.compile().invoke({"task": task}, config={"recursion_limit": 15})
+    graph.compile().invoke({"task": task}, config={"recursion_limit": 25})

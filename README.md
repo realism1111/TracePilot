@@ -26,6 +26,18 @@ Open the [fault lab](http://127.0.0.1:8010/?lang=en). No model credentials are r
 3. Run the diagnosis. Making shipping free on every order satisfies the failing example but breaks the lower-bound regression check.
 4. Inspect the second edit, which replaces `>` with `>=`. Approval enables patch download. The service keeps the original defect for reproducible runs.
 
+## Run an autonomous model
+
+[Configure a model endpoint](docs/autonomous.md) and select **Local model**, **API** or **Tuned model** in the console. A model chooses tools, searches the Java files, identifies a method and writes its own return expression. TracePilot creates a unified diff and feeds actual compiler and JUnit failures back for revision. Open each tool call to see its arguments, observations and source lines.
+
+```bash
+python scripts/model_check.py --profile local --case fee
+```
+
+The model check uses your configured inference service and leaves successful edits pending review. Hosted providers may charge for calls.
+
+**Recorded local run** · [Inspect the full tool trace and both generated edits](docs/assets/model-run.png). Qwen2.5-Coder-1.5B-Instruct Q4_K_M first cast a product after integer overflow. JUnit reported a negative subtotal. With the [documented numeric promotion hint](docs/autonomous.md), the second attempt widened the first factor and passed the contract checks.
+
 ## How the harness works
 
 ```mermaid
@@ -36,9 +48,10 @@ flowchart LR
   G --> J[Spring Boot probe]
   J -->|trace ID| D[Diagnostic role]
   D <-->|HTTP or MCP| E[Logs · spans · counters]
-  D --> B[Reproduce baseline]
-  B --> C[Coding role]
-  C --> W[Disposable Git worktree]
+  D <-->|search and read| S[Java source]
+  D --> C[Generate return expression]
+  C --> B[Reproduce baseline]
+  B --> W[Disposable Git worktree]
   W --> V[javac + JUnit]
   V -->|failed test, budget left| C
   V -->|passed| R[Reviewer]
@@ -65,7 +78,7 @@ Run `python scripts/smoke.py` against a running console to exercise all three sc
 | `fee` | Incorrect charge at the boundary | Include equality at the threshold |
 | `total` | Multiplication yields a negative subtotal | Widen operands before multiplication |
 
-The planner and reviewer are deterministic. The diagnostic and coding roles optionally call a model to choose a method and a permitted edit. The exercise contains known defects with two candidate edits per defect. The verifier checks one targeted test and a shared regression method containing six assertions. Pass rates describe these fixtures only.
+The planner and reviewer are deterministic. Offline rules use two fixed edits per defect. Model runs use a separate tool loop with no edit menu. A strict Java expression grammar limits writes to one return statement in OrderService.java. The three faults and their contracts are known. The verifier checks one targeted test and a shared regression method containing six assertions. Pass rates describe these fixtures only.
 
 TracePilot runs a single-user lab. A worktree separates files. It cannot safely contain arbitrary code. Read the [security model](SECURITY.md) before changing the edit boundary or sending evidence to a provider. This release has no production write access, PR bot or automatic deployment.
 

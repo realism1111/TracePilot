@@ -35,12 +35,12 @@ async def mcp_session():
         yield session
 
 
-async def mcp_read(trace):
+async def mcp_read(trace, kinds=KINDS):
     import json
 
     async with mcp_session() as session:
         data = {}
-        for kind in KINDS:
+        for kind in kinds:
             result = await session.call_tool("read_" + kind, {"trace": trace})
             if result.isError:
                 raise ValueError("mcp_tool")
@@ -52,3 +52,11 @@ def evidence(trace):
     if os.getenv("TOOL_TRANSPORT") == "mcp":
         return asyncio.run(asyncio.wait_for(mcp_read(trace), timeout=40))
     return {kind: read_sample(trace, kind) for kind in KINDS}
+
+
+def observe(trace, kind, transport):
+    if kind not in KINDS:
+        raise ValueError("invalid_sample")
+    if transport == "mcp":
+        return asyncio.run(asyncio.wait_for(mcp_read(trace, (kind,)), timeout=40))[kind]
+    return read_sample(trace, kind)

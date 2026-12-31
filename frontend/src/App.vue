@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { watch, ref, computed, onMounted, onUnmounted } from "vue";
 import {
   FlaskConical,
   Activity,
@@ -29,12 +29,27 @@ import {
   ExternalLink,
 } from "lucide-vue-next";
 type CheckResult = {
-  target: boolean;
-  regression: boolean;
+  target: boolean | null;
+  feedback?: string;
+  regression: boolean | null;
   compile: boolean;
   ms: number;
 };
 type Job = {
+  calls?: {
+    name: string;
+    args: Record<string, string>;
+    result: string;
+    reserved: number;
+  }[];
+  proposals?: {
+    method: string;
+    line: number;
+    expression: string;
+    reason: string;
+  }[];
+  observations?: Record<string, unknown>;
+  files?: Record<string, string>;
   id: string;
   case: string;
   status: string;
@@ -83,7 +98,7 @@ const page = ref("lab"),
   model = ref("rules"),
   attempts = ref(2),
   control = ref(false),
-  budget = ref(12000);
+  budget = ref(64000);
 const runs = ref<Job[]>([]),
   current = ref<Job>(),
   health = ref<{
@@ -92,6 +107,9 @@ const runs = ref<Job[]>([]),
     models: string[];
     transport: string;
   }>();
+watch(model, () => {
+  if (model.value === "rules") attempts.value = Math.min(2, attempts.value);
+});
 const online = computed(() => health.value?.orders && health.value.runner);
 const nav = computed(
   () =>
@@ -146,6 +164,7 @@ const labels = computed<Record<string, string>>(() => ({
   pending: t("待审核", "Review"),
   approved: t("已批准", "Approved"),
   rejected: t("已拒绝", "Rejected"),
+  agent: t("自主工具调用", "Agent tool call"),
   plan: t("触发故障", "Trigger probe"),
   collect: t("采集遥测证据", "Collect evidence"),
   diagnose: t("分析根因", "Diagnose"),
@@ -159,6 +178,7 @@ const labels = computed<Record<string, string>>(() => ({
   tuned: t("后训练模型", "Tuned model"),
 }));
 const roles: Record<string, string> = {
+  agent: "Agent",
   plan: "Planner",
   collect: "Diagnostic",
   diagnose: "Diagnostic",
@@ -276,7 +296,10 @@ async function act(action = "") {
         : {
             model: model.value,
             case: selected.value,
-            attempts: attempts.value,
+            attempts:
+              model.value === "rules"
+                ? Math.min(2, attempts.value)
+                : attempts.value,
             control: control.value && model.value === "rules",
             budget: budget.value,
           },
@@ -349,7 +372,7 @@ onUnmounted(() => stream?.close());
             online
               ? t("实验环境就绪", "Lab ready")
               : t("检查实验环境", "Check services")
-          }}<small>v0.1.0</small>
+          }}<small>v0.2.0</small>
         </div>
         <a href="/docs" target="_blank"
           ><Terminal /> API {{ t("文档", "docs") }}<ExternalLink
@@ -414,8 +437,7 @@ onUnmounted(() => stream?.close());
                 <div v-if="index" class="link"><i></i></div>
                 <div class="stage">
                   <div class="glyph"><component :is="i" /></div>
-                  <strong>{{ l }}</strong
-                  ><span>{{ s }}</span>
+                  <strong>{{ l }}</strong><span>{{ s }}</span>
                 </div>
               </template>
             </div>
@@ -555,8 +577,9 @@ onUnmounted(() => stream?.close());
               }}
             </div>
             <button v-for="r in recent" :key="r.id" @click="show(r.id)">
-              <span class="pill" :class="r.status">{{ labels[r.status] }}</span
-              ><b>{{ title(r.case) }}</b
+              <span class="pill" :class="r.status">{{
+                labels[r.status]
+              }}</span><b>{{ title(r.case) }}</b
               ><code>#{{ r.id.slice(0, 7) }}</code
               ><span>{{ labels[r.model] }}</span
               ><time>{{ stamp(r.created) }}</time
@@ -584,6 +607,8 @@ onUnmounted(() => stream?.close());
               }}<select v-model="attempts">
                 <option :value="1">1</option>
                 <option :value="2">2</option>
+                <option v-if="model !== 'rules'" :value="3">3</option>
+                <option v-if="model !== 'rules'" :value="4">4</option>
               </select></label
             >
             <label v-if="model === 'rules'"
@@ -605,15 +630,15 @@ onUnmounted(() => stream?.close());
               }}<input
                 type="range"
                 min="1000"
-                max="20000"
+                max="160000"
                 step="1000"
                 v-model.number="budget"
             /></label>
             <p>
               {{
                 t(
-                  "配置在本页会话内生效。离线规则不调用大模型。模型仅可从预定义补丁中选择。",
-                  "Settings apply to this page session. Offline rules use no LLM. Models select from bounded edits.",
+                  "离线规则使用内置补丁。模型模式可自主查证、定位方法并生成新的 Java 返回表达式。每次尝试都要通过编译和测试。",
+                  "Offline rules use preset edits. Models inspect evidence, locate methods and write new Java return expressions. Every attempt is compiled and tested.",
                 )
               }}
             </p>
@@ -692,13 +717,13 @@ onUnmounted(() => stream?.close());
                     v-else
                 /></span>
                 <div>
-                  <b>{{ labels[event.node] }}</b
-                  ><small>{{ roles[event.node] }} · {{ event.ms }} ms</small
+                  <b>{{ labels[event.node] }}</b><small
+                    >{{ roles[event.node] }} · {{ event.ms }} ms</small
                   ><code
                     v-if="
                       ['blocked', 'failed'].includes(event.to) ||
                       event.message === 'retry' ||
-                      event.node === 'code'
+                      ['code', 'agent'].includes(event.node)
                     "
                     >{{ event.message }}</code
                   >
@@ -742,6 +767,38 @@ onUnmounted(() => stream?.close());
                     {{ current.evidence.metrics.count }}</small
                   >
                 </template>
+                <template v-else-if="current.calls">
+                  <p>
+                    {{ t("模型自主调用", "Agent tools") }} ·
+                    {{ current.transport || "HTTP" }} ·
+                    {{ current.calls.length }} / 12
+                  </p>
+                  <details
+                    v-for="(call, i) in current.calls"
+                    :key="i"
+                    class="toolcall"
+                  >
+                    <summary>
+                      <code>{{ String(i + 1).padStart(2, "0") }}</code>
+                      {{ call.name }}
+                      <small>{{
+                        call.args.method || call.args.file || call.args.query
+                      }}</small>
+                    </summary>
+                    <pre v-if="Object.keys(call.args).length">{{
+                      JSON.stringify(call.args, null, 2)
+                    }}</pre>
+                    <pre>{{ call.result }}</pre>
+                  </details>
+                  <details
+                    v-for="(content, file) in current.files"
+                    :key="file"
+                    class="toolcall"
+                  >
+                    <summary>{{ file }}</summary>
+                    <pre>{{ content }}</pre>
+                  </details>
+                </template>
                 <p v-else>{{ t("等待遥测数据", "Waiting for telemetry") }}</p>
               </div>
               <div v-if="current.baseline" class="panel">
@@ -770,11 +827,27 @@ onUnmounted(() => stream?.close());
                           v-for="v in [c.compile, c.target, c.regression]"
                           :class="v ? 'pass' : 'fail'"
                         >
-                          {{ v ? "PASS" : "FAIL" }}
+                          {{ v === null ? "—" : v ? "PASS" : "FAIL" }}
                         </td>
                       </tr>
                     </tbody>
                   </table>
+                </div>
+                <div
+                  v-for="(proposal, i) in current.proposals"
+                  :key="i"
+                  class="trial"
+                >
+                  <b
+                    >#{{ i + 1 }} · {{ proposal.method }} · L{{
+                      proposal.line
+                    }}</b
+                  >
+                  <pre>return {{ proposal.expression }};</pre>
+                  <p>{{ proposal.reason }}</p>
+                  <pre class="fault" v-if="current.checks[i]?.feedback">{{
+                    current.checks[i].feedback
+                  }}</pre>
                 </div>
               </div>
               <div v-if="current.patch" class="panel">

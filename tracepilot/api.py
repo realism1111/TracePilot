@@ -26,8 +26,8 @@ class Job(BaseModel):
     model_config = ConfigDict(extra="forbid")
     case: Literal["note", "fee", "total"]
     model: Literal["rules", "api", "local", "tuned"] = "rules"
-    attempts: int = Field(2, ge=1, le=2)
-    budget: int = Field(12000, ge=1000, le=20000)
+    attempts: int = Field(2, ge=1, le=4)
+    budget: int = Field(64000, ge=1000, le=160000)
     control: bool = False
 
 
@@ -76,7 +76,7 @@ def create(path=None):
         pool.shutdown()
 
     store = pool = None
-    app = FastAPI(title="TracePilot", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="TracePilot", version="0.2.0", lifespan=lifespan)
 
     @app.middleware("http")
     async def boundary(req: Request, call_next):
@@ -125,12 +125,17 @@ def create(path=None):
 
     @app.post("/api/jobs", status_code=202)
     def start(job: Job):
-        if not policy.available(job.model) or (job.control and job.model != "rules"):
+        if (
+            (job.model == "rules" and job.attempts > 2)
+            or not policy.available(job.model)
+            or (job.control and job.model != "rules")
+        ):
             raise HTTPException(409, "invalid_profile")
         with lock:
             return submit(
                 dict(
                     job.model_dump(),
+                    version="0.2.0",
                     id=uuid4().hex,
                     created=time.time(),
                     events=[],
@@ -177,6 +182,8 @@ def create(path=None):
             if action == "pause" and s["status"] == "running" and key in signals:
                 signals[key].set()
             elif action == "resume" and s["status"] == "paused":
+                if s["model"] != "rules" and (not s.get("version") or not policy.available(s["model"])):
+                    raise HTTPException(409, "restart_with_new_profile")
                 return submit(s)
             elif action in ("approve", "reject") and s["status"] == "pending":
                 s["status"] = "approved" if action == "approve" else "rejected"

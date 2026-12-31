@@ -1,4 +1,4 @@
-"""Bounded edits only. No generated commands, expressions or filesystem paths."""
+"""Compile trusted fixtures with a reviewed control edit or a validated Java expression."""
 
 import difflib
 import os
@@ -67,10 +67,16 @@ def execute(cwd, *args, allowed=(0,)):
     return result
 
 
-def verify(case, edit=None):
+def verify(case, edit=None, *, proposal=None):
     if case not in CASES or not JUNIT.is_file():
         raise ValueError("lab_not_built")
-    source, patch = candidate(case, edit)
+    if proposal is not None:
+        from .edits import build
+
+        generated = build(proposal["method"], proposal["expression"])
+        source, patch = generated.source, generated.patch
+    else:
+        source, patch = candidate(case, edit)
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tp-") as tmp:
         repo = Path(tmp)
@@ -91,9 +97,10 @@ def verify(case, edit=None):
         )
         execute(repo, "git", "worktree", "add", "-q", "--detach", str(work), "HEAD")
         (work / SOURCE.name).write_text(source, encoding="utf8")
-        execute(
+        compiled = execute(
             work,
             "javac",
+            "-J-Duser.language=en",
             "-J-Xmx128m",
             "-proc:none",
             "-encoding",
@@ -104,12 +111,28 @@ def verify(case, edit=None):
             str(JUNIT),
             SOURCE.name,
             str(TEST),
+            allowed=(0, 1),
         )
+        if compiled.returncode:
+            if proposal is None:
+                raise RuntimeError("javac_failed")
+            return {
+                "compile": False,
+                "target": None,
+                "regression": None,
+                "patch": patch,
+                "ms": round((time.monotonic() - start) * 1000),
+                "feedback": compiled.stderr.replace(str(work), "<trial>").replace(
+                    str(TEST), "OrderContract.java"
+                )[:600],
+            }
         checks = {}
+        failures = []
         for method in [case, "regression"]:
             result = execute(
                 work,
                 "java",
+                "-Duser.language=en",
                 "-Xmx128m",
                 "-jar",
                 str(JUNIT),
@@ -127,10 +150,17 @@ def verify(case, edit=None):
             if "1 tests successful" not in result.stdout and "1 tests failed" not in result.stdout:
                 raise RuntimeError("test_infrastructure")
             checks[method] = result.returncode == 0
+            if result.returncode:
+                detail = next(
+                    (line.strip() for line in result.stdout.splitlines() if "=>" in line),
+                    "contract failed",
+                )
+                failures.append(f"{method}: {detail[:280]}")
         return {
             "compile": True,
             "target": checks[case],
             "regression": checks["regression"],
             "ms": round((time.monotonic() - start) * 1000),
             "patch": patch,
+            "feedback": "\n".join(failures),
         }

@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from tracepilot import api, harness, policy, repair, tools
+from tracepilot import api, harness, repair, tools
 
 
 def evidence(trace):
@@ -100,29 +100,6 @@ def test_restore_after_restart(lab, tmp_path):
         c.get(url + "/stream")
         s = c.get(url).json()
         assert s["status"] == "pending" and s["events"][0]["node"] == "diagnose"
-
-
-@pytest.mark.parametrize("profile", ["api", "tuned", "local"])
-def test_provider(monkeypatch, profile):
-    monkeypatch.setenv(profile.upper() + "_URL", "http://model/v1")
-    monkeypatch.setenv(profile.upper() + "_KEY", "secret")
-    monkeypatch.setenv(profile.upper() + "_MODEL", "fixture")
-
-    def model(url, headers, json, **kw):
-        assert url == "http://model/v1/chat/completions"
-        assert headers["Authorization"] == "Bearer secret"
-        assert "secret" not in str(json)
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": '{"choice":"label","reason":"null"}'}}]},
-            request=httpx.Request("POST", url),
-        )
-
-    monkeypatch.setattr(policy.httpx, "post", model)
-    state = dict(evidence=evidence(""), model=profile, reserved=0, budget=10000)
-    assert policy.decide(state, "diagnose")[0].choice == "label"
-    with pytest.raises(ValueError, match="context_budget"):
-        policy.decide(dict(state, budget=1), "diagnose")
 
 
 def test_tool_restrictions():

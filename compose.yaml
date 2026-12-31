@@ -34,6 +34,9 @@ services:
     environment:
       LAB_URL: http://orders:8091
       TOOL_TRANSPORT: ${TOOL_TRANSPORT:-http}
+      API_PROTOCOL: ${API_PROTOCOL:-tools}
+      LOCAL_PROTOCOL: ${LOCAL_PROTOCOL:-tools}
+      TUNED_PROTOCOL: ${TUNED_PROTOCOL:-tools}
       API_URL: ${API_URL:-}
       API_MODEL: ${API_MODEL:-}
       API_KEY: ${API_KEY:-}

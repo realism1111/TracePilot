@@ -56,9 +56,11 @@ For separate processes run `java -jar lab/target/orders.jar` and `python -m uvic
 
 ## Model profiles / 模型配置
 
-Leave all keys unset for rules. For model calls, configure one or more OpenAI-compatible services on the server. Use a base URL including `/v1`. TracePilot appends `/chat/completions` and expects a non-streaming JSON choice in the assistant message. URL and model enable the profile. Keys are optional when a local provider allows anonymous requests.
+See [autonomous tools and live checks](autonomous.md) for tool calling and JSON Schema profiles. 参见[自主工具与实测步骤](autonomous.md)。
 
-模型由独立推理服务加载。将完整模型或后训练权重部署到 vLLM 等兼容服务，再填写相应端点。工作台不会在进程内加载权重。密钥只在服务端配置。模型需支持非流式对话并按提示返回 JSON。
+Leave all keys unset for rules. For model calls, configure one or more OpenAI-compatible services on the server. Use a base URL including `/v1`. TracePilot appends `/chat/completions` and expects a single native tool call by default. Set the profile protocol to `schema` for compatible constrained JSON servers. URL and model enable the profile. Keys are optional when a local provider allows anonymous requests.
+
+模型由独立推理服务加载。将完整模型或后训练权重部署到 vLLM 等兼容服务，再填写相应端点。工作台不会在进程内加载权重。密钥只在服务端配置。默认使用原生工具调用，支持结构化输出的服务可设置 `LOCAL_PROTOCOL=schema` 等。
 
 | Profile | Base URL | Served model ID | Credential |
 | --- | --- | --- | --- |
@@ -105,6 +107,6 @@ Inspect `lab_probes_total` in [Prometheus](http://127.0.0.1:9090/) and search th
 | `orders=false` | Verify port 8091, Java logs and `LAB_URL`. Check the order process first. |
 | `runner=false` | Build the Maven package. Verify JDK, Git and `lab/target/junit.jar`. |
 | `context_budget` | Raise the request budget or switch to offline rules. |
-| `invalid_decision` / `ValidationError` | Check the model's JSON instructions and served ID. The system fails closed. |
+| `invalid_tool_call` / `invalid` | Check the model's JSON instructions and served ID. The system fails closed. |
 | `HTTPStatusError` after a long pause | The lab stores up to 256 recent samples in memory. Start a new run if the sample expired or orders restarted. |
 | `blocked` | Inspect the last event. One attempt with the faulty control is expected to stop. |

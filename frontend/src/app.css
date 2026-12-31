@@ -938,3 +938,31 @@ th {
     padding: 14px;
   }
 }
+
+.toolcall {
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.toolcall summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #1b534e;
+}
+.toolcall summary code,
+.toolcall summary small {
+  padding: 0 7px;
+  font-weight: 400;
+}
+.trial {
+  border-top: 1px solid var(--line);
+  margin-top: 17px;
+  padding-top: 12px;
+}
+.trial pre {
+  margin: 8px 0;
+}
+.trial .fault {
+  background: #fff3ee;
+  color: #934027;
+}

@@ -28,7 +28,7 @@ COPY tracepilot ./tracepilot
 RUN python -m pip install --no-cache-dir .
 COPY --from=frontend /web/dist ./frontend/dist
 COPY --from=build /lab/target/junit.jar ./lab/target/junit.jar
-COPY lab/src/main/java/dev/tracepilot/OrderService.java ./lab/src/main/java/dev/tracepilot/
+COPY lab/src/main/java/dev/tracepilot/*.java ./lab/src/main/java/dev/tracepilot/
 COPY lab/verification/OrderContract.java ./lab/verification/
 USER app
 CMD ["python","-m","uvicorn","tracepilot.api:app","--host","0.0.0.0","--port","8010"]
